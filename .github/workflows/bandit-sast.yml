@@ -1,0 +1,51 @@
+name: SAST - Bandit Security Scan
+
+# Spouští se při push a pull requestu do hlavních větví
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  bandit-sast:
+    name: Bandit SAST Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout kódu
+        uses: actions/checkout@v4
+
+      - name: Nastavení Pythonu
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalace bandit
+        run: pip install bandit
+
+      # Plný report přes všechny severity – neshazuje pipeline (exit-zero),
+      # slouží jen pro přehled a jako artefakt
+      - name: Bandit - kompletní report (informativní)
+        run: |
+          bandit -r app.py -f txt -o bandit-report.txt --exit-zero
+          bandit -r app.py -f json -o bandit-report.json --exit-zero
+          echo "===== Souhrn reportu ====="
+          cat bandit-report.txt
+
+      - name: Uložení reportu jako artefakt
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bandit-report
+          path: |
+            bandit-report.txt
+            bandit-report.json
+
+      # Gate: pipeline SPADNE, pokud jsou nalezeny kritické (HIGH severity) chyby.
+      # --severity-level high => reportuje pouze High; při nálezu vrací exit code 1.
+      - name: Bandit - security gate (selže při kritických chybách)
+        run: |
+          echo "Kontrola kritických (HIGH severity) zranitelností..."
+          bandit -r app.py --severity-level high --confidence-level all
